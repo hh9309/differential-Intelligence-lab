@@ -1,0 +1,6 @@
+{
+  "name": "微分智能实验室",
+  "description": "微分智能实验室 (Differential Intelligence Lab) — 探索瞬时变化、动态系统与 AI 梯度传播的交互可视化实验平台。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
