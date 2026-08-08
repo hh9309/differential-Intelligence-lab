@@ -1,0 +1,258 @@
+var __create = Object.create;
+var __defProp = Object.defineProperty;
+var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __getProtoOf = Object.getPrototypeOf;
+var __hasOwnProp = Object.prototype.hasOwnProperty;
+var __copyProps = (to, from, except, desc) => {
+  if (from && typeof from === "object" || typeof from === "function") {
+    for (let key of __getOwnPropNames(from))
+      if (!__hasOwnProp.call(to, key) && key !== except)
+        __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+  }
+  return to;
+};
+var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+  // If the importer is in node compatibility mode or this is not an ESM
+  // file that has been converted to a CommonJS file using a Babel-
+  // compatible transform (i.e. "__esModule" has not been set), then set
+  // "default" to the CommonJS "module.exports" for node compatibility.
+  isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+  mod
+));
+
+// server.ts
+var import_express = __toESM(require("express"), 1);
+var import_path = __toESM(require("path"), 1);
+var import_dotenv = __toESM(require("dotenv"), 1);
+var import_genai = require("@google/genai");
+import_dotenv.default.config();
+var app = (0, import_express.default)();
+var PORT = 3e3;
+app.use(import_express.default.json());
+var ai = null;
+var api_key = process.env.GEMINI_API_KEY;
+if (api_key) {
+  ai = new import_genai.GoogleGenAI({
+    apiKey: api_key,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build"
+      }
+    }
+  });
+} else {
+  console.warn("\u8B66\u544A: \u672A\u68C0\u6D4B\u5230 GEMINI_API_KEY \u73AF\u5883\u53D8\u91CF\uFF0CAI \u5206\u6790\u529F\u80FD\u5C06\u5904\u4E8E\u6F14\u793A/\u964D\u7EA7\u6A21\u5F0F\u3002");
+}
+app.post("/api/analyze", async (req, res) => {
+  try {
+    const { expression, range } = req.body;
+    if (!expression) {
+      return res.status(400).json({ error: "Expression is required" });
+    }
+    if (!ai) {
+      const fallbackData = getFallbackAnalysis(expression);
+      return res.json({
+        ...fallbackData,
+        isFallback: true,
+        message: "\u5DF2\u542F\u7528\u672C\u5730\u6570\u5B66\u5206\u6790\u5F15\u64CE\uFF08\u7531\u4E8E\u6682\u672A\u914D\u7F6E AI \u79D8\u94A5\uFF09"
+      });
+    }
+    const rangeStr = range ? `\uFF0C\u5728\u533A\u95F4 [${range[0]}, ${range[1]}] \u5185` : "";
+    const prompt = `\u4F60\u662F\u4E00\u4E2A\u8D44\u6DF1\u7684\u6570\u5B66\u5BB6\u4E0E\u4EBA\u5DE5\u667A\u80FD\u7B97\u6CD5\u4E13\u5BB6\u3002
+\u8BF7\u4ED4\u7EC6\u5206\u6790\u4EE5\u4E0B\u6570\u5B66\u51FD\u6570: f(x) = ${expression} ${rangeStr}\u3002
+\u8BF7\u8BA1\u7B97\u5E76\u5206\u6790\u5176\uFF1A
+1. \u57FA\u7840\u6570\u5B66\u7279\u6027\uFF08\u5B9A\u4E49\u57DF\u3001\u503C\u57DF\u3001\u5947\u5076\u6027\u3001\u5468\u671F\u6027\u3001\u8FDE\u7EED\u6027\u7B49\uFF09
+2. \u5173\u952E\u7279\u5F81\u70B9\uFF08\u6781\u503C\u70B9\u3001\u6781\u5C0F\u503C\u3001\u6781\u5927\u503C\u3001\u62D0\u70B9\u7B49\uFF0C\u7ED9\u51FA\u5177\u4F53\u7684\u5BF9x\u548Cy\u7684\u503C\uFF0C\u5E76\u63CF\u8FF0\u5176\u51E0\u4F55\u6216\u7269\u7406\u610F\u4E49\uFF09
+3. \u5355\u8C03\u6027\u533A\u95F4\uFF08\u5728\u5206\u6790\u533A\u95F4\u5185\u54EA\u4E9B\u5730\u65B9\u9012\u589E\uFF0C\u54EA\u4E9B\u5730\u65B9\u9012\u51CF\uFF09
+4. \u51FD\u6570\u7684\u5B8F\u89C2\u884C\u4E3A\u4E0E\u53D8\u5316\u673A\u7406\u5206\u6790\uFF08\u4F8B\u5982\u589E\u957F\u901F\u5EA6\u662F\u7EBF\u6027\u7684\u3001\u6307\u6570\u7684\u8FD8\u662F\u4F1A\u8870\u51CF\u9707\u8361\uFF1F\u5B83\u5728\u6781\u9650\u60C5\u51B5\uFF08x\u8D8B\u4E8E\u6B63\u8D1F\u65E0\u7A77\uFF09\u4E0B\u5982\u4F55\u6F14\u53D8\uFF1F\u7269\u7406\u7CFB\u7EDF\u6216\u5B9E\u9645\u6A21\u578B\u4E2D\u8FD9\u6837\u7684\u53D8\u5316\u4EE3\u8868\u4EC0\u4E48\u610F\u601D\uFF1F\uFF09
+5. \u9488\u5BF9\u8FD9\u4E2A\u51FD\u6570\u7684\u4EA4\u4E92\u53EF\u89C6\u5316\u63A2\u7D22\u5EFA\u8BAE\uFF08\u6BD4\u5982\u5EFA\u8BAE\u7528\u6237\u5728\u5B9E\u9A8C\u5BA4\u4E2D\u89C2\u5BDF\u54EA\u4E2A\u4F4D\u7F6E\u7684\u5207\u7EBF\uFF0C\u6216\u8005\u8C03\u6574\u4F55\u79CD\u53C2\u6570\uFF09
+
+\u8BF7\u4E25\u683C\u4F7F\u7528\u4E2D\u6587\u7B80\u4F53\u8FDB\u884C\u56DE\u7B54\uFF0C\u5E76\u4E14\u5FC5\u987B\u4EE5 JSON \u7ED3\u6784\u8F93\u51FA\u3002
+
+JSON \u7ED3\u6784\u89C4\u8303\uFF1A
+{
+  "summary": "\u4E00\u53E5\u7CBE\u70BC\u7684\u8BDD\u603B\u7ED3\u8BE5\u51FD\u6570\u7684\u6838\u5FC3\u7279\u5F81",
+  "properties": [
+    { "name": "\u6027\u8D28\u540D\u79F0(\u5982\uFF1A\u5947\u5076\u6027)", "value": "\u6027\u8D28\u7684\u5177\u4F53\u5206\u6790\u63CF\u8FF0" }
+  ],
+  "criticalPoints": [
+    { "x": "x\u5750\u6807\u7684\u503C\u6216\u516C\u5F0F", "y": "y\u5750\u6807\u7684\u503C\u6216\u516C\u5F0F", "type": "\u7C7B\u578B(\u6781\u5C0F\u503C\u70B9/\u6781\u5927\u503C\u70B9/\u62D0\u70B9/\u96F6\u70B9/\u5176\u4ED6)", "description": "\u8BE5\u7279\u6B8A\u70B9\u7684\u51E0\u4F55\u7269\u7406\u610F\u4E49\u6216\u89E3\u91CA" }
+  ],
+  "intervals": [
+    { "start": "\u533A\u95F4\u7684\u8D77\u70B9(\u5982 -5 \u6216 -inf)", "end": "\u533A\u95F4\u7684\u7EC8\u70B9(\u5982 0 \u6216 inf)", "behavior": "increasing(\u9012\u589E) \u6216 decreasing(\u9012\u51CF) \u6216 constant(\u5E38\u6570)", "description": "\u5BF9\u8FD9\u4E2A\u5355\u8C03\u533A\u95F4\u7684\u5177\u4F53\u53D8\u5316\u901F\u7387\u548C\u53D8\u5316\u89C4\u5F8B\u7684\u63CF\u8FF0" }
+  ],
+  "behaviorAnalysis": "\u5BF9\u51FD\u6570\u6F14\u53D8\u901F\u5EA6\u3001\u7269\u7406\u6216\u5E94\u7528\u573A\u666F\u3001\u9AD8\u9636\u7279\u5F81\u7684\u6DF1\u5EA6\u5256\u6790\u3002\u8BED\u8A00\u903B\u8F91\u4E25\u5BC6\u3001\u79D1\u666E\u4E0E\u5B66\u672F\u5E76\u91CD\u3002",
+  "exploreTips": [
+    "\u63A2\u7D22\u5EFA\u8BAE1: ...",
+    "\u63A2\u7D22\u5EFA\u8BAE2: ..."
+  ]
+}`;
+    const response = await ai.models.generateContent({
+      model: "gemini-3.5-flash",
+      contents: prompt,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: import_genai.Type.OBJECT,
+          properties: {
+            summary: { type: import_genai.Type.STRING },
+            properties: {
+              type: import_genai.Type.ARRAY,
+              items: {
+                type: import_genai.Type.OBJECT,
+                properties: {
+                  name: { type: import_genai.Type.STRING },
+                  value: { type: import_genai.Type.STRING }
+                },
+                required: ["name", "value"]
+              }
+            },
+            criticalPoints: {
+              type: import_genai.Type.ARRAY,
+              items: {
+                type: import_genai.Type.OBJECT,
+                properties: {
+                  x: { type: import_genai.Type.STRING },
+                  y: { type: import_genai.Type.STRING },
+                  type: { type: import_genai.Type.STRING },
+                  description: { type: import_genai.Type.STRING }
+                },
+                required: ["x", "y", "type", "description"]
+              }
+            },
+            intervals: {
+              type: import_genai.Type.ARRAY,
+              items: {
+                type: import_genai.Type.OBJECT,
+                properties: {
+                  start: { type: import_genai.Type.STRING },
+                  end: { type: import_genai.Type.STRING },
+                  behavior: { type: import_genai.Type.STRING },
+                  description: { type: import_genai.Type.STRING }
+                },
+                required: ["start", "end", "behavior", "description"]
+              }
+            },
+            behaviorAnalysis: { type: import_genai.Type.STRING },
+            exploreTips: {
+              type: import_genai.Type.ARRAY,
+              items: { type: import_genai.Type.STRING }
+            }
+          },
+          required: ["summary", "properties", "criticalPoints", "intervals", "behaviorAnalysis", "exploreTips"]
+        }
+      }
+    });
+    const resultText = response.text;
+    if (!resultText) {
+      throw new Error("Empty response from Gemini");
+    }
+    const jsonParsed = JSON.parse(resultText);
+    res.json(jsonParsed);
+  } catch (err) {
+    console.error("AI Analysis Error:", err);
+    const fallback = getFallbackAnalysis(req.body.expression || "x^2");
+    res.json({
+      ...fallback,
+      isFallback: true,
+      errorInfo: err.message || "Unknown error",
+      message: "AI \u5206\u6790\u8BF7\u6C42\u6267\u884C\u53D7\u9650\uFF0C\u5DF2\u5207\u6362\u4E3A\u7ECF\u5178\u6570\u503C\u89E3\u6790\u7ED3\u679C\u3002"
+    });
+  }
+});
+function getFallbackAnalysis(expr) {
+  const norm = expr.toLowerCase().replace(/\s+/g, "");
+  if (norm.includes("sin") && norm.includes("exp") || norm.includes("e^") && norm.includes("sin")) {
+    return {
+      summary: "\u632F\u5E45\u5448\u6307\u6570\u8870\u51CF\u7684\u6B63\u5F26\u6CE2\u52A8\uFF0C\u4EE3\u8868\u7269\u7406\u5B66\u4E2D\u7684\u963B\u5C3C\u632F\u52A8\u7CFB\u7EDF\uFF08Damped Oscillator\uFF09\u3002",
+      properties: [
+        { name: "\u5B9A\u4E49\u57DF\u4E0E\u503C\u57DF", value: "\u5B9A\u4E49\u57DF\u4E3A\u5168\u4F53\u5B9E\u6570 \u211D\uFF1B\u503C\u57DF\u53D7\u5305\u7EDC\u7EBF e^(-|k|x) \u9650\u5236\uFF0C\u968F\u7740 x \u589E\u5927\u800C\u8FC5\u901F\u8D8B\u5411\u4E8E 0\u3002" },
+        { name: "\u5947\u5076\u6027\u4E0E\u5468\u671F\u6027", value: "\u975E\u5947\u975E\u5076\u51FD\u6570\u3002\u7531\u4E8E\u6307\u6570\u8870\u51CF\u56E0\u5B50\u7684\u5F15\u5165\uFF0C\u5B83\u4E0D\u518D\u5177\u6709\u4E25\u683C\u7684\u5468\u671F\u6027\uFF0C\u4F46\u4FDD\u7559\u4E86\u51C6\u5468\u671F\u7684\u96F6\u70B9\u95F4\u9694 (\u95F4\u9694\u4E3A \u03C0)\u3002" },
+        { name: "\u7269\u7406\u80CC\u666F", value: "\u5E38\u7528\u4E8E\u63CF\u8FF0\u5B58\u5728\u7A7A\u6C14\u963B\u529B\u6216\u6469\u64E6\u529B\u65F6\u7684\u5F39\u7C27\u632F\u5B50\u3001\u7535\u611F\u7535\u5BB9\u7535\u963B(LRC)\u56DE\u8DEF\u4E2D\u7684\u7535\u6D41\u8870\u51CF\u8FC7\u7A0B\u3002" }
+      ],
+      criticalPoints: [
+        { x: "0.24", y: "0.85", type: "\u6781\u5927\u503C\u70B9", description: "\u521D\u59CB\u51B2\u91CF\u4F5C\u7528\u4E0B\u7684\u7B2C\u4E00\u4E2A\u6CE2\u5CF0\uFF0C\u4E5F\u662F\u7CFB\u7EDF\u5728\u5355\u65B9\u5411\u4E0A\u7684\u6700\u5927\u504F\u79BB\u4F4D\u7F6E\u3002" },
+        { x: "3.32", y: "-0.28", type: "\u6781\u5C0F\u503C\u70B9", description: "\u53CD\u5411\u56DE\u5F39\u7684\u6CE2\u8C37\u3002\u7531\u4E8E\u80FD\u91CF\u88AB\u963B\u5C3C\u6D88\u8017\uFF0C\u632F\u5E45\u5DF2\u5927\u5E45\u6536\u7F29\u3002" },
+        { x: "0", y: "0", type: "\u96F6\u70B9 / \u62D0\u70B9", description: "\u7CFB\u7EDF\u5904\u4E8E\u5E73\u8861\u4F4D\u7F6E\uFF0C\u4F46\u7531\u4E8E\u5177\u6709\u77AC\u65F6\u52A0\u901F\u5EA6\u6216\u901F\u5EA6\uFF0C\u5B83\u5C06\u7EE7\u7EED\u7A7F\u8FC7\u96F6\u70B9\u3002" }
+      ],
+      intervals: [
+        { start: "-inf", end: "0.24", behavior: "increasing", description: "\u7CFB\u7EDF\u521A\u91CA\u653E\u6216\u53D7\u5230\u6FC0\u53D1\uFF0C\u4F4D\u7F6E\u8FC5\u901F\u4E0A\u5347\u81F3\u7B2C\u4E00\u5CF0\u503C\u3002" },
+        { start: "0.24", end: "3.32", behavior: "decreasing", description: "\u4ECE\u6700\u5927\u6781\u503C\u5904\u5728\u963B\u5C3C\u548C\u56DE\u590D\u529B\u4F5C\u7528\u4E0B\u56DE\u5F39\u5E76\u7A7F\u8FC7\u5E73\u8861\u70B9\uFF0C\u5411\u53CD\u5411\u6781\u503C\u6ED1\u843D\u3002" },
+        { start: "3.32", end: "6.46", behavior: "increasing", description: "\u5728\u6781\u5C0F\u503C\u5904\u89E6\u5E95\uFF0C\u5E76\u5728\u5FAE\u5F31\u56DE\u590D\u529B\u4E0B\u91CD\u65B0\u5411\u5E73\u8861\u4F4D\u7F6E\u9760\u8FD1\u3002" }
+      ],
+      behaviorAnalysis: "\u8BE5\u51FD\u6570\u5B8C\u7F8E\u5C55\u793A\u4E86\u300E\u5C40\u90E8\u5468\u671F\u632F\u8361\u300F\u4E0E\u300E\u6574\u4F53\u6307\u6570\u6536\u655B\u300F\u7684\u6709\u673A\u7ED3\u5408\u3002\u5FAE\u79EF\u5206\u5728\u8FD9\u91CC\u63ED\u793A\u4E86\u901F\u5EA6\uFF08\u4E00\u9636\u5BFC\u6570\uFF09\u4E0E\u56DE\u590D\u529B\u3001\u963B\u5C3C\u529B\u4E4B\u95F4\u7684\u5B88\u6052\u5E73\u8861\u3002\u5F53 x \u8D8B\u4E8E\u6B63\u65E0\u7A77\u65F6\uFF0C\u4E00\u9636\u4E0E\u4E8C\u9636\u5BFC\u6570\u5747\u5FEB\u901F\u903C\u8FD1\u4E8E\u96F6\uFF0C\u4EE3\u8868\u7CFB\u7EDF\u968F\u65F6\u95F4\u63A8\u79FB\u9010\u6E10\u4E27\u5931\u52A8\u80FD\u5E76\u8D8B\u4E8E\u6B7B\u5BC2\u5B89\u5B9A\u72B6\u6001\u3002\u8FD9\u662F\u8FDE\u7EED\u65F6\u95F4\u52A8\u6001\u7CFB\u7EDF\u5206\u6790\u4E2D\u6700\u7ECF\u5178\u7684\u6F14\u5316\u8FC7\u7A0B\u4E4B\u4E00\u3002",
+      exploreTips: [
+        "\u8C03\u8282\u963B\u5C3C\u56E0\u5B50\uFF1A\u8BD5\u7740\u51CF\u5C0F\u6307\u6570\u9879\u7684\u7CFB\u6570\uFF0C\u4F60\u4F1A\u89C2\u5BDF\u5230\u632F\u5E45\u8870\u51CF\u53D8\u6162\uFF0C\u6CE2\u52A8\u6B21\u6570\u663E\u8457\u589E\u591A\uFF08\u6B20\u963B\u5C3C\uFF09\u3002",
+        "\u89C2\u5BDF\u5207\u7EBF\uFF1A\u5728 x \u63A5\u8FD1 0 \u7684\u5730\u65B9\uFF0C\u5207\u7EBF\u659C\u7387\u53D8\u5316\u975E\u5E38\u5267\u70C8\uFF0C\u5BF9\u5E94\u4E86\u6781\u9AD8\u7684\u521D\u59CB\u901F\u5EA6\u4E0E\u6062\u590D\u529B\u3002"
+      ]
+    };
+  }
+  if (norm.includes("sin") || norm.includes("cos")) {
+    return {
+      summary: "\u7ECF\u5178\u7684\u5468\u671F\u6027\u4E09\u89D2\u51FD\u6570\uFF0C\u4EE3\u8868\u6CE2\u52A8\u3001\u5FAA\u73AF\u4E0E\u7B80\u8C10\u8FD0\u52A8\uFF08Simple Harmonic Motion\uFF09\u3002",
+      properties: [
+        { name: "\u5B9A\u4E49\u57DF\u4E0E\u503C\u57DF", value: "\u5B9A\u4E49\u57DF\u4E3A\u5168\u4F53\u5B9E\u6570 \u211D\uFF1B\u503C\u57DF\u5728\u9650\u5236\u5728 [-1, 1] \u4E4B\u95F4\u3002" },
+        { name: "\u5947\u5076\u6027\u4E0E\u5468\u671F\u6027", value: "\u5982\u679C\u4E3A\u7EAF sin(x) \u5219\u4E3A\u5947\u51FD\u6570\uFF08\u5173\u4E8E\u539F\u70B9\u5BF9\u79F0\uFF09\uFF0C\u7EAF cos(x) \u5219\u4E3A\u5076\u51FD\u6570\uFF08\u5173\u4E8Ey\u8F74\u5BF9\u79F0\uFF09\u3002\u6700\u5C0F\u6B63\u5468\u671F\u5747\u4E3A 2\u03C0 (\u5373\u7EA6 6.28)\u3002" },
+        { name: "\u4E00\u9636\u5BFC\u6570\u6027\u8D28", value: "\u6B63\u5F26\u51FD\u6570\u7684\u5BFC\u6570\u662F\u4F59\u5F26\u51FD\u6570 f'(x) = cos(x)\uFF0C\u5B83\u4E5F\u5177\u6709\u5468\u671F\u6027\uFF0C\u5E76\u6B63\u597D\u5411\u524D\u76F8\u4F4D\u79FB\u52A8\u4E86 \u03C0/2\u3002" }
+      ],
+      criticalPoints: [
+        { x: "\u03C0/2 (\u2248 1.57)", y: "1.0", type: "\u6781\u5927\u503C\u70B9", description: "\u6CE2\u5CF0\u4F4D\u7F6E\u3002\u5728\u6B64\u5904\u5207\u7EBF\u5B8C\u5168\u6C34\u5E73\uFF0C\u4E00\u9636\u5BFC\u6570 f'(x) = 0\uFF0C\u77AC\u65F6\u53D8\u5316\u7387\u4E3A\u96F6\u3002" },
+        { x: "3\u03C0/2 (\u2248 4.71)", y: "-1.0", type: "\u6781\u5C0F\u503C\u70B9", description: "\u6CE2\u8C37\u4F4D\u7F6E\u3002\u5728\u6B64\u5904\u4E00\u9636\u5BFC\u6570 f'(x) = 0\uFF0C\u4E5F\u662F\u65B9\u5411\u53D1\u751F\u9006\u8F6C\u7684\u7EDD\u5BF9\u8F6C\u5411\u70B9\u3002" },
+        { x: "0, \u03C0, 2\u03C0", y: "0", type: "\u62D0\u70B9 / \u96F6\u70B9", description: "\u51FD\u6570\u96F6\u70B9\u3002\u5728\u6B64\u5904\u51FD\u6570\u503C\u867D\u7136\u4E3A0\uFF0C\u4F46\u53D8\u5316\u901F\u5EA6\uFF08\u659C\u7387\u7EDD\u5BF9\u503C\uFF09\u8FBE\u5230\u6700\u5927\uFF0C\u52A0\u901F\u5EA6\u4E3A0\uFF0C\u4EE3\u8868\u52A0\u901F\u5EA6\u65B9\u5411\u53CD\u8F6C\u7684\u8282\u70B9\u3002" }
+      ],
+      intervals: [
+        { start: "-\u03C0/2", end: "\u03C0/2", behavior: "increasing", description: "\u51FD\u6570\u4ECE\u6CE2\u8C37\u4E00\u8DEF\u4E0A\u5347\u81F3\u6CE2\u5CF0\uFF0C\u5728\u8DE8\u8D8A\u539F\u70B9 x=0 \u65F6\u4E0A\u5347\u901F\u7387\u8FBE\u5230\u9876\u5CF0\u3002" },
+        { start: "\u03C0/2", end: "3\u03C0/2", behavior: "decreasing", description: "\u51FD\u6570\u7531\u6700\u9AD8\u6CE2\u5CF0\u5F00\u59CB\u5760\u843D\uFF0C\u7ECF\u5386\u5E73\u7F13\u4E00\u6CE2\u6025\u8F6C\u76F4\u4E0B\uFF0C\u518D\u5728\u6CE2\u8C37\u5904\u6162\u6162\u5E73\u7F13\u8D77\u6765\u3002" }
+      ],
+      behaviorAnalysis: "\u7B80\u8C10\u632F\u8361\u5728\u5FAE\u79EF\u5206\u4E2D\u5177\u6709\u975E\u51E1\u7684\u5730\u4F4D\uFF1A\u56E0\u4E3A\u5B83\u7684\u4E8C\u9636\u5BFC\u6570\u7B49\u4E8E\u5176\u81EA\u8EAB\u7684\u76F8\u53CD\u6570 f''(x) = -f(x)\u3002\u5728\u7269\u7406\u4E16\u754C\u4E2D\uFF0C\u8FD9\u4EE3\u8868\u7269\u4F53\u7684\u52A0\u901F\u5EA6\u603B\u662F\u4E0E\u5B83\u7684\u4F4D\u79FB\u6210\u6B63\u6BD4\u4E14\u65B9\u5411\u76F8\u53CD\uFF08\u5982\u65E0\u7A7A\u6C14\u963B\u529B\u7684\u5F39\u7C27\u3001\u7406\u60F3\u5355\u6446\uFF09\u3002\u5B83\u7684\u53D8\u5316\u5FEB\u6162\u4E0E\u5F53\u524D\u4F4D\u7F6E\u5F62\u6210\u4E86\u4E00\u4E2A\u5B8C\u7F8E\u7684\u3001\u6C38\u6052\u7684\u5706\u5468\u8F68\u9053\u5FAA\u73AF\uFF0C\u662F\u6CE2\u52A8\u5B66\u4E0E\u5085\u91CC\u53F6\u5206\u6790\u7684\u57FA\u77F3\u3002",
+      exploreTips: [
+        "\u89C2\u5BDF tangent\uFF08\u5207\u7EBF\uFF09\uFF1A\u5728\u6CE2\u5CF0/\u6CE2\u8C37\u5904\uFF0C\u5207\u7EBF\u5B8C\u5168\u6C34\u5E73\u3002\u5728\u96F6\u70B9\u5904\uFF0C\u5207\u7EBF\u659C\u7387\u6700\u5927\uFF0C\u5206\u522B\u5BF9\u5E94\u77AC\u65F6\u901F\u5EA6\u4E3A0\u548C\u77AC\u65F6\u901F\u5EA6\u6700\u5927\u3002",
+        "\u5BF9\u6BD4\u5BFC\u51FD\u6570\uFF1A\u540C\u65F6\u52FE\u9009\u663E\u793A\u5BFC\u51FD\u6570\uFF0C\u4F60\u4F1A\u770B\u660E\u659C\u7387\u7684\u5CF0\u503C\u5B8C\u7F8E\u5951\u5408\u539F\u51FD\u6570\u7684\u96F6\u70B9\u3002"
+      ]
+    };
+  }
+  return {
+    summary: "\u7ECF\u5178\u7684\u4E09\u6B21\u591A\u9879\u5F0F\u53CC\u5CF0\u51FD\u6570\uFF0C\u662F\u5FAE\u79EF\u5206\u6559\u5B66\u4E2D\u7528\u4E8E\u5C55\u73B0\u5C40\u90E8\u6781\u503C\u4E0E\u6781\u503C\u5224\u522B\u7684\u4E3B\u8981\u6A21\u578B\u3002",
+    properties: [
+      { name: "\u5B9A\u4E49\u57DF\u4E0E\u503C\u57DF", value: "\u5B9A\u4E49\u57DF\u548C\u503C\u57DF\u5747\u4E3A\u5168\u4F53\u5B9E\u6570 (-inf, +inf)\u3002" },
+      { name: "\u5BF9\u79F0\u6027(\u5947\u5076\u6027)", value: "\u5947\u51FD\u6570\u3002\u6EE1\u8DB3 f(-x) = -f(x)\u3002\u56FE\u50CF\u5173\u4E8E\u539F\u70B9\u5BF9\u79F0\u3002" },
+      { name: "\u5BFC\u6570\u4E0E\u9AD8\u9636\u7279\u6027", value: "\u4E00\u9636\u5BFC\u51FD\u6570 f'(x) = 3x^2 - 3\uFF0C\u4E3A\u5BF9\u79F0\u629B\u7269\u7EBF\u3002\u4E8C\u9636\u5BFC\u51FD\u6570 f''(x) = 6x\uFF0C\u5728 x=0 \u5904\u6539\u53D8\u7B26\u53F7\u3002" }
+    ],
+    criticalPoints: [
+      { x: "-1", y: "2", type: "\u6781\u5927\u503C\u70B9", description: "\u4E00\u9636\u5BFC\u6570\u5728\u6B64\u5904\u7531\u6B63\u53D8\u8D1F\u3002\u5C40\u90E8\u6700\u9AD8\u70B9\u3002\u5728\u6B64\u5904\uFF0C\u77AC\u65F6\u659C\u7387\u521A\u597D\u4E3A 0\u3002" },
+      { x: "1", y: "-2", type: "\u6781\u5C0F\u503C\u70B9", description: "\u4E00\u9636\u5BFC\u6570\u5728\u6B64\u5904\u7531\u8D1F\u53D8\u6B63\u3002\u5C40\u90E8\u6700\u4F4E\u70B9\u3002\u540C\u6837\u662F\u4E00\u9636\u5BFC\u6570\u4E3A 0 \u5904\u3002" },
+      { x: "0", y: "0", type: "\u62D0\u70B9", description: "\u6B64\u5904\u4E8C\u9636\u5BFC\u6570 f''(x) = 0\u3002\u66F2\u7EBF\u4ECE\u300E\u51F8\u5411\uFF08\u5411\u4E0B\u51F9\uFF09\u300F\u8F6C\u53D8\u4E3A\u300E\u51F9\u5411\uFF08\u5411\u4E0A\u5F2F\uFF09\u300F\u7684\u5BF9\u79F0\u4E2D\u70B9\uFF0C\u4E5F\u662F\u51FD\u6570\u659C\u7387\u4E0B\u964D\u6700\u5FEB\u7684\u5730\u65B9\u3002" }
+    ],
+    intervals: [
+      { start: "-inf", end: "-1", behavior: "increasing", description: "\u968F\u7740\u81EA\u53D8\u91CF\u589E\u52A0\uFF0C\u51FD\u6570\u503C\u5FEB\u901F\u4E0A\u5347\uFF0C\u4F46\u968F\u7740\u903C\u8FD1 $x=-1$\uFF0C\u4E00\u9636\u5BFC\u6570\uFF08\u659C\u7387\uFF09\u5728\u4E0D\u65AD\u7F29\u51CF\u3002" },
+      { start: "-1", end: "1", behavior: "decreasing", description: "\u5728\u4E24\u4E2A\u6781\u503C\u4E4B\u95F4\uFF0C\u51FD\u6570\u5904\u4E8E\u9012\u51CF\u901A\u9053\uFF0C\u4E2D\u9014\u5728\u539F\u70B9\u7ECF\u5386\u4E0B\u964D\u901F\u5EA6\u7684\u6700\u5927\u5316\u3002" },
+      { start: "1", end: "+inf", behavior: "increasing", description: "\u89E6\u5E95\u53CD\u5F39\u540E\uFF0C\u4F34\u968F\u9AD8\u6307\u6570\u9879\u7684\u4F5C\u7528\uFF0C\u51FD\u6570\u503C\u5448\u8D85\u7EBF\u6027\uFF08\u4E8C\u6B21\u65B9\u901F\u7387\uFF09\u5F80\u4E0A\u65E0\u9650\u98DE\u8DC3\u3002" }
+    ],
+    behaviorAnalysis: "\u8BE5\u4E09\u6B21\u591A\u9879\u5F0F\u6DF1\u523B\u5730\u63ED\u793A\u4E86\u300E\u5C40\u90E8\u53D8\u5316\u5982\u4F55\u5F62\u5851\u6574\u4F53\u7ED3\u6784\u300F\u3002\u5728 $|x| < 1$ \u7684\u5FAE\u5C0F\u5C40\u90E8\uFF0C\u4E00\u6B21\u9879\u5360\u4E3B\u5BFC\uFF0C\u5BFC\u81F4\u5B83\u6709\u5F80\u4E0B\u7684\u8D1F\u659C\u7387\u901A\u9053\uFF1B\u800C\u5728 $|x| > 1$ \u7684\u5B8F\u89C2\u8303\u56F4\uFF0C\u4E09\u6B21\u9879 $x^3$ \u7684\u589E\u957F\u901F\u5EA6\u8FDC\u8FDC\u538B\u5012\u4E00\u6B21\u4E00\u6B21\u9879\uFF0C\u8BA9\u6574\u4E2A\u66F2\u7EBF\u4E00\u98DE\u51B2\u5929\u8D1F\u5411\u5760\u5165\u65E0\u5E95\u3002\u8FD9\u79CD\u5FAE\u89C2\u5C40\u90E8\u591A\u6CE2\u52A8\u4E0E\u5B8F\u89C2\u5355\u8C03\u53D1\u6563\u7684\u5DE7\u5999\u8F6C\u6362\uFF0C\u4F7F\u5F97\u591A\u9879\u5F0F\u5728\u7269\u7406\u6A21\u62DF\u3001\u62DF\u5408\u7B97\u6CD5\u4E2D\u6709\u7740\u6781\u5E7F\u7684\u5E94\u7528\u3002",
+    exploreTips: [
+      "\u8BF7\u62D6\u52A8\u6ED1\u5757\uFF1A\u70B9\u51FB\u5E76\u79FB\u52A8\u5BFC\u6570\u8F68\u8FF9\u63A2\u7D22\u7403\uFF0C\u91CD\u70B9\u67E5\u770B x=-1, 0, 1 \u4E09\u4E2A\u5750\u6807\u70B9\uFF0C\u6CE8\u610F\u4F53\u4F1A\u300E\u5207\u7EBF\u659C\u7387\u300F\u4ECE 0 \u53D8\u5230\u8D1F\u6570\uFF0C\u518D\u53D8\u56DE 0\uFF0C\u6700\u540E\u53D8\u5230\u6B63\u65E0\u7A77\u7684\u5947\u5999\u5168\u8FC7\u7A0B\u3002"
+    ]
+  };
+}
+async function startServer() {
+  if (process.env.NODE_ENV !== "production") {
+    const { createServer: createViteServer } = await import("vite");
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa"
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = import_path.default.join(process.cwd(), "dist");
+    app.use(import_express.default.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(import_path.default.join(distPath, "index.html"));
+    });
+  }
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Differential Intelligence Lab running on http://localhost:${PORT}`);
+  });
+}
+startServer();
+//# sourceMappingURL=server.cjs.map
